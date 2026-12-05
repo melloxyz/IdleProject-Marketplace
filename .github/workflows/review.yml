@@ -48,8 +48,14 @@ jobs:
       - name: Test reviewed-package policy
         run: node --test reviewed/scripts/build-reviewed.test.mjs
       - name: Validate and pack declarative data only
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.id != 93786073
         run: |
           node reviewed/scripts/build-reviewed.mjs "$GITHUB_WORKSPACE/sdk" "$GITHUB_WORKSPACE/sdk/dist/extension-sdk/cli.mjs" "$RUNNER_TEMP/reviewed-packages" "$GITHUB_WORKSPACE/candidate"
+      - name: Validate maintainer package and policy changes
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == 93786073
+        run: |
+          node --test candidate/scripts/build-reviewed.test.mjs
+          node candidate/scripts/build-reviewed.mjs "$GITHUB_WORKSPACE/sdk" "$GITHUB_WORKSPACE/sdk/dist/extension-sdk/cli.mjs" "$RUNNER_TEMP/reviewed-packages" "$GITHUB_WORKSPACE/candidate"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: reviewed-package-candidates
