@@ -25,3 +25,22 @@ test('reject extra permissions and symbolic resources',()=>fixture((root,dir)=>{
   rmSync(join(dir,'panel.json'))
   if(process.platform!=='win32'){symlinkSync(join(dir,'extension.json'),join(dir,'panel.json'));assert.throws(()=>validateReviewedDirectory(root,candidate))}
 }))
+
+import {execFileSync} from 'node:child_process'
+import {assertCommittedBytes} from './build-reviewed.mjs'
+test('reject working-tree CRLF even when Git normalizes it to the same LF blob',()=>{
+  const root=mkdtempSync(join(tmpdir(),'marketplace-exact-bytes-'))
+  const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
+  try{
+    git('init','-q')
+    git('config','core.autocrlf','false')
+    git('config','commit.gpgsign','false')
+    writeFileSync(join(root,'.gitattributes'),'* text=auto eol=lf\n')
+    writeFileSync(join(root,'panel.json'),'{"text":"reviewed"}\n')
+    git('add','--','.gitattributes','panel.json')
+    git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture')
+    assert.doesNotThrow(()=>assertCommittedBytes(root,'panel.json'))
+    writeFileSync(join(root,'panel.json'),'{"text":"reviewed"}\r\n')
+    assert.throws(()=>assertCommittedBytes(root,'panel.json'),/committed bytes/)
+  }finally{rmSync(root,{recursive:true,force:true})}
+})
