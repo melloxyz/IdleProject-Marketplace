@@ -1,0 +1,143 @@
+name: Stage reviewed release
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Reviewed exact main commit
+        required: true
+        type: string
+      id:
+        description: Reviewed extension ID
+        required: true
+        type: string
+      version:
+        description: Reviewed stable extension version
+        required: true
+        type: string
+      sha256:
+        description: Independently reviewed package digest
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: marketplace-stage-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'melloxyz/IdleProject-Marketplace' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: reviewed
+          persist-credentials: false
+      - name: Require approved commit and successful review workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          test "$EXPECTED_COMMIT" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow review.yml --branch main --commit "$GITHUB_SHA" --event push --status success --json headSha --jq 'length' | grep -Eq '^[1-9][0-9]*$'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: melloxyz/IdleProject
+          ref: 9b3a210f0cc3032b827d479c8a60c23a50e207f4
+          path: sdk
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 10.34.0
+          package_json_file: sdk/package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24.22.3
+      - name: Install trusted SDK only
+        working-directory: sdk
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build SDK
+        working-directory: sdk
+        run: pnpm extension:sdk:build
+      - name: Pack and test reviewed sources
+        run: |
+          node --test reviewed/scripts/build-reviewed.test.mjs reviewed/scripts/select-release.test.mjs
+          node reviewed/scripts/build-reviewed.mjs "$GITHUB_WORKSPACE/sdk" "$GITHUB_WORKSPACE/sdk/dist/extension-sdk/cli.mjs" "$RUNNER_TEMP/reviewed-packages" "$GITHUB_WORKSPACE/reviewed"
+      - name: Verify approved release selection
+        env:
+          EXPECTED_ID: ${{ inputs.id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_DIGEST: ${{ inputs.sha256 }}
+        run: node reviewed/scripts/select-release.mjs "$RUNNER_TEMP/reviewed-packages"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reviewed-release
+          path: ${{ runner.temp }}/reviewed-packages/
+          if-no-files-found: error
+          retention-days: 7
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: reviewed-release
+          path: out/reviewed-release
+      - id: selection
+        env:
+          EXPECTED_ID: ${{ inputs.id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_DIGEST: ${{ inputs.sha256 }}
+        run: node scripts/select-release.mjs out/reviewed-release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: out/reviewed-release/${{ steps.selection.outputs.filename }}
+  draft:
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: reviewed-release
+          path: out/reviewed-release
+      - id: selection
+        env:
+          EXPECTED_ID: ${{ inputs.id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_DIGEST: ${{ inputs.sha256 }}
+        run: node scripts/select-release.mjs out/reviewed-release
+      - name: Verify attestation and stage immutable-release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILENAME: ${{ steps.selection.outputs.filename }}
+          TAG: ${{ steps.selection.outputs.tag }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh attestation verify "out/reviewed-release/$FILENAME" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/stage-release.yml" --source-digest "$GITHUB_SHA"
+          # No tag or release may be reused; do not mistake authentication errors for absence.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/existing-releases"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/existing-tags"
+          if grep -Fxq "$TAG" "$RUNNER_TEMP/existing-releases" "$RUNNER_TEMP/existing-tags"; then exit 1; fi
+          gh release create "$TAG" "out/reviewed-release/$FILENAME" --target "$GITHUB_SHA" --draft --latest=false --title "$TAG" --notes "Reviewed candidate. Catalog publication requires separate maintainer verification and signing."
+          gh release view "$TAG" --json tagName,isDraft,assets
