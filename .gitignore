@@ -1,0 +1,11 @@
+dist/
+out/
+node_modules/
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+*.idleext
+catalog/signed-v1.json.tmp

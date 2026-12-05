@@ -1,0 +1,58 @@
+name: Review packages
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: review-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    name: Reviewed package validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: reviewed
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: melloxyz/IdleProject
+          ref: 9b3a210f0cc3032b827d479c8a60c23a50e207f4
+          path: sdk
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.34.0
+          package_json_file: sdk/package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24.22.3
+      - name: Install only trusted SDK dependencies
+        working-directory: sdk
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build fixed SDK
+        working-directory: sdk
+        run: pnpm extension:sdk:build
+      - name: Test reviewed-package policy
+        run: node --test reviewed/scripts/build-reviewed.test.mjs
+      - name: Validate and pack declarative data only
+        run: |
+          node reviewed/scripts/build-reviewed.mjs "$GITHUB_WORKSPACE/sdk" "$GITHUB_WORKSPACE/sdk/dist/extension-sdk/cli.mjs" "$RUNNER_TEMP/reviewed-packages" "$GITHUB_WORKSPACE/candidate"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reviewed-package-candidates
+          path: ${{ runner.temp }}/reviewed-packages/
+          if-no-files-found: error
+          retention-days: 7

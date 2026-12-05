@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "sdkCommit": "9b3a210f0cc3032b827d479c8a60c23a50e207f4",
+  "host": "0.4.22",
+  "packages": [
+    {
+      "id": "idleproject.hello-panel",
+      "version": "1.0.0",
+      "category": "dashboards",
+      "githubId": 93786073,
+      "githubLogin": "melloxyz",
+      "files": [
+        "extension.json",
+        "panel.json"
+      ]
+    },
+    {
+      "id": "idleproject.pokeidle",
+      "version": "0.3.0",
+      "category": "game-specific",
+      "githubId": 93786073,
+      "githubLogin": "melloxyz",
+      "files": [
+        "extension.json",
+        "dashboard.json"
+      ]
+    }
+  ]
+}
