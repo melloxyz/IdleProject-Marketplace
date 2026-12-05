@@ -18,6 +18,11 @@ function regular(path,max){
 function dir(path){
   const s=lstatSync(path);requireThat(s.isDirectory()&&!s.isSymbolicLink(),'invalid source directory')
 }
+export function assertCommittedBytes(sourceRoot,path){
+  const actual=regular(join(sourceRoot,path),256*1024)
+  const committed=execFileSync('git',['show','HEAD:'+path],{cwd:sourceRoot,timeout:10_000,maxBuffer:256*1024})
+  requireThat(actual.equals(committed),'Source differs from committed bytes: '+path)
+}
 export function validateReviewedDirectory(base,p){
   requireThat(fields(p,['id','version','category','githubId','githubLogin','files']),'invalid reviewed identity')
   requireThat(/^[a-z][a-z0-9-]{0,31}\.[a-z][a-z0-9-]{0,31}$/.test(p.id)&&/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(p.version),'invalid release name')
@@ -59,6 +64,7 @@ export function buildReviewed({sdkRoot,cli,out,sourceRoot=root}){
   const results=[]
   for(const p of config.packages){
     const source=validateReviewedDirectory(base,p)
+    for(const file of p.files)assertCommittedBytes(sourceRoot,'packages/'+p.id+'/'+file)
     const filename=p.id+'-'+p.version+'.idleext',path=join(out,filename)
     const pack=JSON.parse(run(process.execPath,[cli,'pack',source,path,config.host],sdkRoot))
     const verify=JSON.parse(run(process.execPath,[cli,'verify',path,config.host],sdkRoot))
