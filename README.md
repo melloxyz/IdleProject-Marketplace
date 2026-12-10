@@ -2,7 +2,7 @@
 
 Official curated repository for native declarative IdleProject extensions. Independent of the games it supports.
 
-**Status: bootstrap / not yet available in the app.** No production signing root or signed catalog is present. Hello Panel 1.0.0 is published as an immutable package; Companion 0.3.1 is a candidate awaiting app migration integration. The initial official package sources are Hello Panel and PokeIdle Companion, sourced from the reviewed IdleProject commit `9b3a210f0cc3032b827d479c8a60c23a50e207f4`. The Companion source is updated for 0.3.1 without changing its resources or permissions.
+**Status: available in IdleProject v0.4.24 and later.** The production catalog is signed and contains two reviewed immutable releases: Hello Panel 1.0.0 and PokeIdle Companion 0.3.1. The initial official package sources were reviewed against IdleProject SDK commit `9b3a210f0cc3032b827d479c8a60c23a50e207f4`. The app verifies catalog signatures using its pinned public root and checks package integrity before installation. See [signed catalog](catalog/README.md) for the current revision and expiry.
 
 - [IdleProject](https://github.com/melloxyz/IdleProject)
 - [Contribution process](CONTRIBUTING.md)
